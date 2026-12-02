@@ -45,6 +45,11 @@ class CreateCommand extends Command
 
             if ($cleanup) {
                 foreach ($planGroup->plans as $snapshotPlan) {
+                    // Plans skipped by the create lock must not prune the archive
+                    if (!$snapshotPlan->canCreate()) {
+                        continue;
+                    }
+
                     $numberOfFiles = $snapshotPlan->cleanup();
                     if ($numberOfFiles > 0) {
                         $this->info("Removed {$numberOfFiles} old snapshot(s) from {$snapshotPlan->name}");

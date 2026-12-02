@@ -3,6 +3,7 @@
 namespace ZiffMedia\LaravelMysqlSnapshots\Commands;
 
 use Illuminate\Console\Command;
+use Illuminate\Console\ConfirmableTrait;
 use ZiffMedia\LaravelMysqlSnapshots\Commands\Concerns\HasCommandHelpers;
 use ZiffMedia\LaravelMysqlSnapshots\PlanGroup;
 use ZiffMedia\LaravelMysqlSnapshots\Snapshot;
@@ -10,6 +11,7 @@ use ZiffMedia\LaravelMysqlSnapshots\SnapshotPlan;
 
 class LoadCommand extends Command
 {
+    use ConfirmableTrait;
     use HasCommandHelpers;
 
     protected $signature = <<<'EOS'
@@ -20,6 +22,7 @@ class LoadCommand extends Command
         {--recached : Download a fresh file, even if one exists, keeping it for caching}
         {--no-drop : Don't drop all tables in database before loading snapshot}
         {--skip-post-commands : Skip post-load SQL commands}
+        {--force : Force the operation to run when in production}
         EOS;
 
     protected $description = 'Load MySQL Snapshot(s)';
@@ -40,6 +43,10 @@ class LoadCommand extends Command
                     . 'Environment lock applies to: ' . $lockedPlans->pluck('name')->implode(', ')
                 );
 
+                return 1;
+            }
+
+            if (!$this->confirmToProceed()) {
                 return 1;
             }
 
@@ -151,7 +158,7 @@ class LoadCommand extends Command
         if (!$snapshotPlan->canLoad()) {
             $this->error('Cannot load in this environment (' . app()->environment() . ')');
 
-            return;
+            return 1;
         }
 
         $file = $this->argument('file') ?? 1;
@@ -169,6 +176,10 @@ class LoadCommand extends Command
             );
 
             return;
+        }
+
+        if (!$this->confirmToProceed()) {
+            return 1;
         }
 
         $this->info("Loading {$snapshot->fileName}...");

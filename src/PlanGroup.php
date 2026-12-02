@@ -233,6 +233,15 @@ class PlanGroup
      */
     public function dropTables(): void
     {
+        $lockedPlans = $this->plansLockedForLoad();
+
+        if ($lockedPlans->isNotEmpty()) {
+            throw new RuntimeException(
+                "Plan group '{$this->name}' cannot drop tables in this environment (" . app()->environment() . '). '
+                . 'Environment lock applies to: ' . $lockedPlans->pluck('name')->implode(', ')
+            );
+        }
+
         // Collect unique connections from all plans
         $uniqueConnections = $this->plans
             ->map(fn (SnapshotPlan $plan) => $plan->connection)
