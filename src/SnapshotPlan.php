@@ -198,6 +198,18 @@ class SnapshotPlan
         return app()->environment($this->environmentLocks['load'] ?? 'local');
     }
 
+    /**
+     * @throws RuntimeException when the load environment lock does not allow this environment
+     */
+    public function ensureCanLoad(): void
+    {
+        if (!$this->canLoad()) {
+            throw new RuntimeException(
+                "Plan '{$this->name}' cannot be loaded in this environment (" . app()->environment() . ')'
+            );
+        }
+    }
+
     public function create(): Snapshot
     {
         $date = Carbon::now();
@@ -376,6 +388,8 @@ class SnapshotPlan
 
     public function dropLocalTables(): void
     {
+        $this->ensureCanLoad();
+
         $this->callMessaging('Dropping all tables on connection ' . $this->connection);
 
         DB::connection($this->connection)->getSchemaBuilder()->dropAllTables();

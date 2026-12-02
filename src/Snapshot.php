@@ -133,6 +133,8 @@ class Snapshot
 
     public function load($useLocalCopy = false, $keepLocalCopy = false, $forceDownload = false): array
     {
+        $this->snapshotPlan->ensureCanLoad();
+
         $downloadInfo = $this->download($useLocalCopy, $forceDownload);
 
         $cacheInfo = [

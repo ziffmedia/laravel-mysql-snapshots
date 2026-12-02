@@ -11,6 +11,7 @@ class DeleteCommand extends Command
         mysql-snapshots:delete
         {plan : The Plan name, will default to the first one listed under 'plans'}
         {file : The file to use, will default to the latest file in the plan}
+        {--force : Delete without asking for confirmation}
         EOS;
 
     protected $description = 'Delete MySQL Snapshot(s)';
@@ -26,7 +27,14 @@ class DeleteCommand extends Command
         if (!$snapshotPlan) {
             $this->error("Plan by $plan does not exist.");
 
-            return;
+            return 1;
+        }
+
+        // Deleting from the archive follows the same lock as creating (and pruning) snapshots
+        if (!$snapshotPlan->canCreate()) {
+            $this->error('Cannot delete in this environment (' . app()->environment() . ')');
+
+            return 1;
         }
 
         $snapshot = is_numeric($file)
@@ -40,7 +48,13 @@ class DeleteCommand extends Command
                     : "Snapshot with file name $file does not exist"
             );
 
-            return;
+            return 1;
+        }
+
+        if (!$this->option('force') && !$this->confirm("Permanently delete {$snapshot->fileName} from the archive?")) {
+            $this->info('Delete cancelled.');
+
+            return 1;
         }
 
         $this->info("Removing {$snapshot->fileName}...");
