@@ -75,7 +75,7 @@ class CreateCommand extends Command
         if (!$snapshotPlan->canCreate()) {
             $this->error('Cannot create in this environment (' . app()->environment() . ')');
 
-            return;
+            return 1;
         }
 
         if ($this->getOutput()->isVerbose()) {

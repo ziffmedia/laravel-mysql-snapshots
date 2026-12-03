@@ -345,7 +345,7 @@ Every plan has two environment locks. Each accepts a single environment name, an
 
 How the locks are enforced:
 
-- **Commands refuse to run** when the current environment isn't allowed. `load` and `delete` exit with code `1` when refused.
+- **Commands refuse to run** when the current environment isn't allowed. `create`, `load` and `delete` exit with code `1` when refused (plan groups that skip locked plans during `create` still succeed).
 - **Plan groups are all-or-nothing for loads.** If any plan in the group is locked for load, the whole group load is refused before any tables are dropped.
 - **Plan groups skip locked plans for creates.** Plans locked for create are skipped, and `--cleanup` does not prune their archived snapshots.
 - **The underlying classes enforce the load lock too.** `SnapshotPlan::dropLocalTables()`, `PlanGroup::dropTables()` and `Snapshot::load()` throw a `RuntimeException` in a locked environment, so code in tinker, jobs, or your own commands can't bypass the lock.
@@ -755,6 +755,6 @@ php artisan mysql-snapshots:delete daily 2 --force
 
 **4. Drop and load methods enforce the load lock.** If your own code calls `SnapshotPlan::dropLocalTables()`, `PlanGroup::dropTables()` or `Snapshot::load()`, it now throws a `RuntimeException` in an environment the plan's `load` lock doesn't allow. Check `$plan->canLoad()` first, or catch the exception.
 
-**5. Exit codes changed.** `mysql-snapshots:delete` exits with `1` on any error, and `mysql-snapshots:load` exits with `1` when refused by an environment lock or when the confirmation is cancelled. Scripts that treated these runs as successful will now see a failure.
+**5. Exit codes changed.** `mysql-snapshots:delete` exits with `1` on any error. `mysql-snapshots:load` exits with `1` when refused by an environment lock or when the confirmation is cancelled. `mysql-snapshots:create` for a single plan exits with `1` when refused by its environment lock. Scripts that treated these runs as successful will now see a failure.
 
 **6. Group cleanup no longer prunes locked plans.** `mysql-snapshots:create <group> --cleanup` only prunes plans that were actually created. Archived snapshots for plans skipped by their create lock are left alone. No action is needed.

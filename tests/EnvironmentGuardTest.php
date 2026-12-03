@@ -103,6 +103,17 @@ class EnvironmentGuardTest extends TestCase
         $this->assertCount(1, array_filter($archiveFiles, fn ($f) => str_contains($f, 'mysql-snapshot-daily-')));
     }
 
+    public function test_create_exits_with_error_when_create_is_locked()
+    {
+        config()->set('mysql-snapshots.plans', ['daily' => $this->planConfig(['create' => 'production'])]);
+
+        $this->artisan('mysql-snapshots:create', ['plan' => 'daily'])
+            ->expectsOutputToContain('Cannot create in this environment (testing)')
+            ->assertExitCode(1);
+
+        $this->assertEmpty(Storage::disk('local')->files('cloud-snapshots'));
+    }
+
     public function test_delete_refuses_when_create_is_locked()
     {
         $this->putArchiveFile('mysql-snapshot-daily-20240913.sql.gz');
