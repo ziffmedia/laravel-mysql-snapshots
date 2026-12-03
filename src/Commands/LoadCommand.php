@@ -3,7 +3,6 @@
 namespace ZiffMedia\LaravelMysqlSnapshots\Commands;
 
 use Illuminate\Console\Command;
-use Illuminate\Console\ConfirmableTrait;
 use ZiffMedia\LaravelMysqlSnapshots\Commands\Concerns\HasCommandHelpers;
 use ZiffMedia\LaravelMysqlSnapshots\PlanGroup;
 use ZiffMedia\LaravelMysqlSnapshots\Snapshot;
@@ -11,7 +10,6 @@ use ZiffMedia\LaravelMysqlSnapshots\SnapshotPlan;
 
 class LoadCommand extends Command
 {
-    use ConfirmableTrait;
     use HasCommandHelpers;
 
     protected $signature = <<<'EOS'
@@ -22,7 +20,7 @@ class LoadCommand extends Command
         {--recached : Download a fresh file, even if one exists, keeping it for caching}
         {--no-drop : Don't drop all tables in database before loading snapshot}
         {--skip-post-commands : Skip post-load SQL commands}
-        {--force : Force the operation to run when in production}
+        {--force : Load without asking for confirmation in production}
         EOS;
 
     protected $description = 'Load MySQL Snapshot(s)';
@@ -46,7 +44,7 @@ class LoadCommand extends Command
                 return 1;
             }
 
-            if (!$this->confirmToProceed()) {
+            if (!$this->confirmProductionLoad()) {
                 return 1;
             }
 
@@ -178,7 +176,7 @@ class LoadCommand extends Command
             return;
         }
 
-        if (!$this->confirmToProceed()) {
+        if (!$this->confirmProductionLoad()) {
             return 1;
         }
 
@@ -271,5 +269,22 @@ class LoadCommand extends Command
         }
 
         $this->warnAboutUnacceptedFiles();
+    }
+
+    protected function confirmProductionLoad(): bool
+    {
+        if (!app()->isProduction() || $this->option('force')) {
+            return true;
+        }
+
+        $this->warn('Application In Production');
+
+        if (!$this->confirm('Load snapshot(s) into the production database?', false)) {
+            $this->info('Load cancelled.');
+
+            return false;
+        }
+
+        return true;
     }
 }
