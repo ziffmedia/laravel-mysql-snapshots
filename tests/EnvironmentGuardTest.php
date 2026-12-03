@@ -114,6 +114,25 @@ class EnvironmentGuardTest extends TestCase
         $this->assertEmpty(Storage::disk('local')->files('cloud-snapshots'));
     }
 
+    public function test_group_create_exits_with_error_when_every_plan_is_locked()
+    {
+        foreach (['20240910', '20240911'] as $date) {
+            $this->putArchiveFile("mysql-snapshot-daily-{$date}.sql.gz");
+        }
+
+        config()->set('mysql-snapshots.plans', [
+            'daily'  => $this->planConfig(['create' => 'production']),
+            'locked' => $this->planConfig(['create' => 'production'], 'mysql-snapshot-locked-{date|Ymd}'),
+        ]);
+        config()->set('mysql-snapshots.plan_groups', ['all-locked' => ['plans' => ['daily', 'locked']]]);
+
+        $this->artisan('mysql-snapshots:create', ['plan' => 'all-locked', '--cleanup' => true])
+            ->expectsOutputToContain('No snapshots created: every plan in group all-locked is locked')
+            ->assertExitCode(1);
+
+        $this->assertCount(2, Storage::disk('local')->files('cloud-snapshots'));
+    }
+
     public function test_delete_refuses_when_create_is_locked()
     {
         $this->putArchiveFile('mysql-snapshot-daily-20240913.sql.gz');
