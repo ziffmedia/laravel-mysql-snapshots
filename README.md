@@ -27,7 +27,8 @@ Laravel MySQL Snapshots is a powerful package that streamlines the process of cr
 - **📈 Progress Indicators** - Visual feedback for large snapshot downloads
 - **🔧 Post-Load SQL Commands** - Execute custom SQL commands automatically after loading snapshots
 - **👥 Plan Groups** - Batch operations on related plans with automatic detection
-- **🔒 Environment Locks** - Restrict snapshot creation/loading to specific environments
+- **🔒 Environment Locks** - Restrict snapshot creation/loading to specific environments, enforced by the commands and the underlying classes
+- **🛡️ Production Safeguards** - Confirmation prompts before loading into production or deleting archived snapshots
 - **🗂️ Partial Snapshots** - Include/exclude specific tables or use schema-only dumps
 - **🧹 Automatic Cleanup** - Keep only the most recent N snapshots per plan
 
@@ -128,9 +129,9 @@ Each plan can have the following options:
 - `ignore_tables` - Array of tables to exclude
 - `schema_only_tables` - Array of tables to dump structure only (no data)
 - `keep_last` - Number of snapshots to retain (older ones are deleted)
-- `environment_locks` - Restrict operations to specific environments
-  - `create` - Environment(s) where snapshots can be created
-  - `load` - Environment(s) where snapshots can be loaded
+- `environment_locks` - Restrict operations to specific environments (see [Environment Locks & Safeguards](#environment-locks--safeguards))
+  - `create` - Environment(s) where snapshots can be created, cleaned up, or deleted (default: `production`)
+  - `load` - Environment(s) where snapshots can be loaded and tables dropped (default: `local`)
 - `post_load_sqls` - Array of SQL commands to execute after loading
 
 ## Usage
@@ -207,11 +208,13 @@ Download fresh snapshot and keep it cached:
 php artisan mysql-snapshots:load daily --recached
 ```
 
-Load without dropping existing tables:
+Load without dropping existing tables first:
 
 ```bash
 php artisan mysql-snapshots:load daily --no-drop
 ```
+
+> **Note:** `--no-drop` only skips the "drop all tables" step that runs before the load. By default, `mysqldump` writes a `DROP TABLE IF EXISTS` statement for every table it dumps, so tables contained in the snapshot are still dropped and recreated. Only tables that are *not* in the snapshot survive. Add `--skip-add-drop-table` to the plan's `mysqldump_options` if you need different behavior.
 
 Skip post-load SQL commands:
 
@@ -223,6 +226,27 @@ Load all plans in a plan group sequentially:
 
 ```bash
 php artisan mysql-snapshots:load daily-group
+```
+
+When the application environment is `production` (and the plan's `load` lock allows it), the command asks for confirmation before dropping any tables. Pass `--force` to skip the prompt in scripts. Without `--force`, a non-interactive run (`--no-interaction`, cron, CI) is cancelled:
+
+```bash
+php artisan mysql-snapshots:load daily --force
+```
+
+### Delete Snapshots
+
+Delete a snapshot from the archive disk (and any local cached copy) by its index from `mysql-snapshots:list` or by file name:
+
+```bash
+php artisan mysql-snapshots:delete daily 2
+php artisan mysql-snapshots:delete daily mysql-snapshot-daily-20250114.gz
+```
+
+Deleting follows the plan's `create` environment lock, and asks for confirmation first. Pass `--force` to skip the prompt:
+
+```bash
+php artisan mysql-snapshots:delete daily 2 --force
 ```
 
 ## Advanced Features
@@ -302,6 +326,38 @@ Then operate on all plans in the group:
 php artisan mysql-snapshots:create daily
 php artisan mysql-snapshots:load daily
 ```
+
+### Environment Locks & Safeguards
+
+Every plan has two environment locks. Each accepts a single environment name, an array of names, or a wildcard pattern (matched with Laravel's `app()->environment()`):
+
+```php
+'environment_locks' => [
+    'create' => 'production',            // create, --cleanup and delete
+    'load'   => ['local', 'testing'],    // load and table drops
+],
+```
+
+| Lock     | Governs                                                                        | Default      |
+|----------|--------------------------------------------------------------------------------|--------------|
+| `create` | `mysql-snapshots:create`, `--cleanup` pruning, `mysql-snapshots:delete`        | `production` |
+| `load`   | `mysql-snapshots:load`, dropping tables before a load                          | `local`      |
+
+How the locks are enforced:
+
+- **Commands refuse to run** when the current environment isn't allowed. `load` and `delete` exit with code `1` when refused.
+- **Plan groups are all-or-nothing for loads.** If any plan in the group is locked for load, the whole group load is refused before any tables are dropped.
+- **Plan groups skip locked plans for creates.** Plans locked for create are skipped, and `--cleanup` does not prune their archived snapshots.
+- **The underlying classes enforce the load lock too.** `SnapshotPlan::dropLocalTables()`, `PlanGroup::dropTables()` and `Snapshot::load()` throw a `RuntimeException` in a locked environment, so code in tinker, jobs, or your own commands can't bypass the lock.
+
+On top of the locks, two confirmation prompts guard destructive commands:
+
+- `mysql-snapshots:load` asks before loading when the environment is `production`.
+- `mysql-snapshots:delete` always asks before deleting.
+
+Both accept `--force` to skip the prompt. Non-interactive runs without `--force` are cancelled.
+
+> **Tip:** Locks rely on `APP_ENV`. A production server with `APP_ENV` set to `local` will be treated as local, so keep production's `APP_ENV` correct and avoid `*` in `load` locks.
 
 ### Progress Indicators
 
@@ -667,3 +723,38 @@ If you discover any security related issues, please email security@ziffmedia.com
 ## License
 
 The MIT License (MIT). Please see [License File](LICENSE.md) for more information.
+
+## Upgrading from 1.2.x to 1.3.0
+
+Version 1.3.0 tightens the environment safeguards. Most local workflows are unaffected, but scripts that load into production or delete snapshots need updates. See the [CHANGELOG](CHANGELOG.md) for the full list.
+
+**1. Production loads now ask for confirmation.** If you load snapshots into a `production` environment from a script, deploy hook, or scheduled task, add `--force`:
+
+```bash
+# Before (1.2.x)
+php artisan mysql-snapshots:load daily
+
+# After (1.3.0)
+php artisan mysql-snapshots:load daily --force
+```
+
+**2. `delete` now asks for confirmation.** Add `--force` to any scripted deletes:
+
+```bash
+php artisan mysql-snapshots:delete daily 2 --force
+```
+
+**3. `delete` now follows the `create` lock.** With the default config (`'create' => 'production'`), snapshots can only be deleted in production. If you delete snapshots from another environment, add it to the plan's create lock. Note that this also allows creating snapshots and running `--cleanup` there:
+
+```php
+'environment_locks' => [
+    'create' => ['production', 'local'],
+    'load'   => 'local',
+],
+```
+
+**4. Drop and load methods enforce the load lock.** If your own code calls `SnapshotPlan::dropLocalTables()`, `PlanGroup::dropTables()` or `Snapshot::load()`, it now throws a `RuntimeException` in an environment the plan's `load` lock doesn't allow. Check `$plan->canLoad()` first, or catch the exception.
+
+**5. Exit codes changed.** `mysql-snapshots:delete` exits with `1` on any error, and `mysql-snapshots:load` exits with `1` when refused by an environment lock or when the confirmation is cancelled. Scripts that treated these runs as successful will now see a failure.
+
+**6. Group cleanup no longer prunes locked plans.** `mysql-snapshots:create <group> --cleanup` only prunes plans that were actually created. Archived snapshots for plans skipped by their create lock are left alone. No action is needed.
