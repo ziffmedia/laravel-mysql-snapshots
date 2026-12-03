@@ -159,7 +159,8 @@ class EnvironmentGuardTest extends TestCase
 
         // No usable mysql connection exists in tests, so reaching dropLocalTables() would throw
         $this->artisan('mysql-snapshots:load', ['plan' => 'daily'])
-            ->expectsConfirmation('Are you sure you want to run this command?', 'no')
+            ->expectsConfirmation('Load snapshot(s) into the production database?', 'no')
+            ->expectsOutput('Load cancelled.')
             ->doesntExpectOutputToContain('Dropping existing tables')
             ->assertExitCode(1);
     }
@@ -172,9 +173,32 @@ class EnvironmentGuardTest extends TestCase
         app()->detectEnvironment(fn () => 'production');
 
         $this->artisan('mysql-snapshots:load', ['plan' => 'all'])
-            ->expectsConfirmation('Are you sure you want to run this command?', 'no')
+            ->expectsConfirmation('Load snapshot(s) into the production database?', 'no')
+            ->expectsOutput('Load cancelled.')
             ->doesntExpectOutputToContain('Dropping existing tables')
             ->assertExitCode(1);
+    }
+
+    public function test_load_with_force_proceeds_in_production()
+    {
+        $this->putArchiveFile('mysql-snapshot-daily-20240913.sql.gz');
+
+        config()->set('mysql-snapshots.plans', ['daily' => $this->planConfig(['load' => 'production'])]);
+        config()->set('mysql-snapshots.utilities.zcat', 'cat');
+        config()->set('mysql-snapshots.utilities.mysql', 'true');
+
+        app()->detectEnvironment(fn () => 'production');
+
+        $this->artisan('mysql-snapshots:load', [
+            'plan'                 => 'daily',
+            '--force'              => true,
+            '--no-drop'            => true,
+            '--skip-post-commands' => true,
+            '--no-interaction'     => true,
+        ])
+            ->expectsOutputToContain('Loading mysql-snapshot-daily-20240913.sql.gz')
+            ->doesntExpectOutputToContain('Load cancelled')
+            ->assertExitCode(0);
     }
 
     public function test_load_does_not_ask_for_confirmation_outside_production()
@@ -182,8 +206,10 @@ class EnvironmentGuardTest extends TestCase
         config()->set('mysql-snapshots.plans', ['daily' => $this->planConfig(['load' => 'testing'])]);
 
         // No snapshots exist, so the command stops at the lookup without prompting
-        $this->artisan('mysql-snapshots:load', ['plan' => 'daily'])
-            ->expectsOutputToContain('Snapshot at index 1 does not exist');
+        $this->artisan('mysql-snapshots:load', ['plan' => 'daily', '--no-interaction' => true])
+            ->expectsOutputToContain('Snapshot at index 1 does not exist')
+            ->doesntExpectOutputToContain('Load cancelled')
+            ->assertExitCode(0);
     }
 
     protected function getPackageProviders($app)
