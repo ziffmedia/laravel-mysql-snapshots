@@ -40,6 +40,15 @@ class CreateCommand extends Command
 
             $snapshots = $planGroup->createAll();
 
+            if ($snapshots->isEmpty()) {
+                $this->error(
+                    "No snapshots created: every plan in group {$planGroup->name} is locked for this environment ("
+                    . app()->environment() . ')'
+                );
+
+                return 1;
+            }
+
             $this->newLine();
             $this->info("Created {$snapshots->count()} snapshot(s)");
 
